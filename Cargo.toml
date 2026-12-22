@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/gocfl-utils",
+    "crates/gocfl-core",
+    "crates/gocfl-extensions",
+    "crates/gocfl-cli",
+    "crates/gocfl-examples",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["gocfl-rust contributors"]
+license = "Apache-2.0"
+repository = "https://github.com/ocfl-archive/gocfl-rust"
+
+[workspace.dependencies]
+gocfl-utils = { path = "crates/gocfl-utils", version = "0.1.0" }
+gocfl-core = { path = "crates/gocfl-core", version = "0.1.0" }
+gocfl-extensions = { path = "crates/gocfl-extensions", version = "0.1.0" }
+
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+anyhow = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.10"
+sha1 = "0.10"
+sha3 = "0.10"
+md-5 = "0.10"
+blake2 = "0.10"
+digest = "0.10"
+hex = "0.4"
+walkdir = "2.5"
+tempfile = "3.14"
+clap = { version = "4.5", features = ["derive"] }
+regex = "1.11"

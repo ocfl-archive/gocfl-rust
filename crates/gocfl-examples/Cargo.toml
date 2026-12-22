@@ -1,0 +1,14 @@
+[package]
+name = "gocfl-examples"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+gocfl-utils.workspace = true
+gocfl-core.workspace = true
+gocfl-extensions.workspace = true
+anyhow.workspace = true
+tempfile.workspace = true
