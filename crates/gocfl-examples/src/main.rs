@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use gocfl_core::extension::ExtensionManager;
+use gocfl_core::repository::{OcflRepository, Repository, VersionInfo};
 use gocfl_core::spec::{OcflVersion, User};
 use gocfl_core::storageroot::StorageRoot;
 use gocfl_extensions::{register_all_extensions, HashAndIdNTupleLayout};
@@ -25,7 +26,7 @@ use gocfl_utils::DigestAlgorithm;
 use tempfile::tempdir;
 
 fn main() -> Result<()> {
-    println!("=== gocfl-rust Example: Full OCFL Repository Workflow ===\n");
+    println!("=== gocfl-rust Example: Low-Level and High-Level Facade Workflows ===\n");
 
     let tmp = tempdir()?;
     let root_path = tmp.path().join("ocfl_repository");
@@ -33,7 +34,10 @@ fn main() -> Result<()> {
     let mut manager = ExtensionManager::new();
     register_all_extensions(&mut manager);
 
-    // 1. Initialize Storage Root with Extension 0003 layout
+    // ==========================================
+    // Part 1: Low-Level StorageRoot & OcflObject
+    // ==========================================
+    println!("--- Part 1: Low-Level StorageRoot & OcflObject ---");
     println!("1. Initializing Storage Root with 0003-hash-and-id-n-tuple-storage-layout...");
     let layout = Arc::new(HashAndIdNTupleLayout::new("sha256", 3, 3));
     let root = StorageRoot::init(root_path.clone(), OcflVersion::V1_1, Some(layout), manager)?;
@@ -86,9 +90,41 @@ fn main() -> Result<()> {
         fs::read_to_string(extract_v2_dir.join("data/document.txt"))?
     );
 
-    // 6. Validate entire repository
-    println!("\n6. Validating OCFL repository...");
-    let report = root.validate()?;
+    // ==========================================
+    // Part 2: High-Level OcflRepository Facade
+    // ==========================================
+    println!("\n--- Part 2: High-Level OcflRepository Facade ---");
+    let repo = OcflRepository::new(root);
+
+    // Ingesting a new object 'ark:/12345/item02' via transactional update_object
+    println!("\n6. Creating 'ark:/12345/item02' via repo.update_object()...");
+    let info = VersionInfo::new()
+        .with_message("Deposit digitized book")
+        .with_user("Digital Archivist", Some("digi@archive.org".to_string()));
+
+    let head = repo.update_object("ark:/12345/item02", Some(info), |updater| {
+        updater.add_bytes("book/chapter1.txt", b"Chapter 1: The Beginning\n".to_vec());
+        updater.add_bytes("book/chapter2.txt", b"Chapter 2: The Journey\n".to_vec());
+        updater.add_bytes("metadata.json", b"{\"pages\": 200}".to_vec());
+        Ok(())
+    })?;
+    println!("   Committed version: {}", head);
+
+    // Direct streaming read
+    let chapter1 = repo.read_file("ark:/12345/item02", "book/chapter1.txt")?;
+    println!("   Direct read 'book/chapter1.txt': {}", String::from_utf8_lossy(&chapter1).trim());
+
+    // Describing object details
+    let details = repo.describe_object("ark:/12345/item02")?;
+    println!("   Object Details: id={}, head={}, files={:?}", details.id, details.head, details.files);
+
+    // Listing all object IDs in repository
+    let all_ids = repo.list_object_ids()?;
+    println!("   Repository Object IDs: {:?}", all_ids);
+
+    // Validate entire repository
+    println!("\n7. Validating entire repository...");
+    let report = repo.validate_repository()?;
     print!("{}", report.to_string_pretty());
 
     println!("=== Example completed successfully ===");

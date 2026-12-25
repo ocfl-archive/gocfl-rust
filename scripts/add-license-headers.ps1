@@ -8,8 +8,16 @@
 
 [CmdletBinding()]
 param(
-    [string]$RootDir = (Resolve-Path "$PSScriptRoot\..").Path
+    [string]$RootDir = ""
 )
+
+if (-not $RootDir) {
+    if ($PSScriptRoot) {
+        $RootDir = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+    } else {
+        $RootDir = (Get-Location).Path
+    }
+}
 
 $header = @"
 /*

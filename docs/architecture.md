@@ -13,14 +13,17 @@ flowchart TD
         EXAMPLES["gocfl-examples<br/><i>(End-to-end repository lifecycle)</i>"]
     end
 
-    subgraph CoreEngine ["gocfl-core (Core OCFL Engine)"]
+    subgraph CoreEngine ["gocfl-core (Core OCFL Engine & High-Level Facade)"]
         direction TB
+        REPO["OcflRepository & Repository Trait<br/><i>(High-level facade, transactional updates, direct reads)</i>"]
         SR["StorageRoot<br/><i>(Root lifecycle, layout mapping, discovery)</i>"]
         OBJ["OcflObject<br/><i>(Object lifecycle, versioning, manifest/state)</i>"]
         INV["Inventory & Version<br/><i>(inventory.json, versions, fixities)</i>"]
         VAL["Validation Engine<br/><i>(E001-E111 error & warning checks)</i>"]
         EXT_TRAIT["Extension Traits & Registry<br/><i>(StorageRootExtension, FixityExtension)</i>"]
 
+        REPO --> SR
+        REPO --> OBJ
         SR --> EXT_TRAIT
         SR --> VAL
         OBJ --> INV
@@ -57,7 +60,7 @@ flowchart TD
     classDef ext fill:#6c584c,stroke:#a98467,stroke-width:2px,color:#ffffff;
     classDef app fill:#495057,stroke:#6c757d,stroke-width:2px,color:#ffffff;
 
-    class SR,OBJ,INV,VAL,EXT_TRAIT core;
+    class REPO,SR,OBJ,INV,VAL,EXT_TRAIT core;
     class MDW,PATHS,DTIME utils;
     class LAYOUTS,DIGESTS ext;
     class CLI,EXAMPLES app;

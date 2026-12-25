@@ -1,6 +1,6 @@
 # OCFL Validation Engine (`gocfl_core::validation`)
 
-The `gocfl-core` validation engine validates OCFL Objects and Storage Roots against the official Oxford Common File Layout specification rules (E001–E111, W001–W016).
+The `gocfl-core` validation engine validates OCFL Objects and Storage Roots against the official Oxford Common File Layout specification rules (E000–E112, W000–W016).
 
 ---
 
@@ -25,36 +25,59 @@ flowchart TD
 
 ---
 
-## 2. Key Validation Codes Supported
+## 2. Complete Standard Validation Code Catalog
 
-| Code | Severity | Description |
-| :--- | :--- | :--- |
-| **`E001`** | Error | OCFL Object root MUST contain exactly one Namaste declaration (`0=ocfl_object_1.x`). |
-| **`E034`** | Error | An OCFL Object root MUST contain an `inventory.json` file. |
-| **`E058`** | Error | Every `inventory.json` MUST have an accompanying digest sidecar file. |
-| **`E060`** | Error | The sidecar file digest MUST exactly match the calculated digest of `inventory.json`. |
-| **`E069`** | Error | Storage Root MUST contain exactly one Namaste declaration (`0=ocfl_1.x`). |
-| **`E092`** | Error | Every file in the manifest MUST exist on disk and match its declared cryptographic digest. |
-| **`W001`** | Warning | Inventory sidecar algorithm should use SHA-512 for optimal security. |
+The validation module provides complete, strongly typed definitions for all official OCFL error and warning codes for **OCFL v1.0** and **OCFL v1.1**:
+
+- **Errors (`E000`–`E112`)**: Covers object root constraints (`E001`), Namaste declarations (`E002`–`E007`, `E069`), inventory structure and schemas (`E033`–`E057`), sidecar checksum files (`E058`–`E061`), version histories and forward delta (`E008`–`E032`, `E064`–`E067`), storage root layouts (`E069`–`E089`), manifest digest integrity (`E092`–`E102`), and extension conformance (`E103`–`E112`).
+- **Warnings (`W000`–`W016`)**: Covers recommended naming conventions, version padding consistency, digest algorithm best practices (`sha512`), and non-standard inventory fields.
+- **Specification Version Mapping**: Automatically maps legacy/changed codes across specifications (e.g. `E104 -> E001` in v1.0, `E068 -> E000` in v1.1).
+
+### Key Error Codes Overview
+
+| Code | Type | Scope | Description |
+| :--- | :--- | :--- | :--- |
+| **`E001`** | Error | Object Root | OCFL Object Root must not contain files/directories other than specified. |
+| **`E003`** | Error | Object Root | Exactly one version declaration Namaste file in object root. |
+| **`E034`** | Error | Inventory | OCFL Object Root must contain an `inventory.json` file. |
+| **`E058`** | Error | Sidecar | Every `inventory.json` must have an accompanying sidecar digest file. |
+| **`E060`** | Error | Sidecar | Sidecar file digest must match the calculated digest of `inventory.json`. |
+| **`E069`** | Error | Storage Root | Storage root must contain exactly one Namaste declaration (`0=ocfl_1.x`). |
+| **`E070`** | Error | Storage Root | Storage root layout extension must be valid and conformant. |
+| **`E092`** | Error | Manifest | Manifest files must exist on disk and match declared cryptographic digests. |
+| **`E104`** | Error | Extensions | Extension directories and config files must follow OCFL layout rules. |
+| **`W001`** | Warning | Security | Digest algorithm should preferably use SHA-512. |
 
 ---
 
-## 3. Usage Example
+## 3. Programmatic Usage
+
+### Looking up Validation Code Metadata
 
 ```rust
-use gocfl_core::validation::Validator;
-use std::path::Path;
+use gocfl_core::spec::OcflVersion;
+use gocfl_core::validation::{get_validation_error, ErrorCode};
 
-let report = Validator::validate_object(Path::new("/data/storage/obj-01"))?;
+// Look up standard specification description and reference URL
+let err_def = get_validation_error(OcflVersion::V1_1, ErrorCode::E001);
+println!("Code: {}", err_def.code);
+println!("Spec Desc: {}", err_def.description);
+println!("Ref Link: {}", err_def.ref_url);
+```
+
+### Validating Objects and Storage Roots
+
+```rust
+use gocfl_core::object::OcflObject;
+use std::path::PathBuf;
+
+let obj = OcflObject::load(PathBuf::from("/var/data/repo/obj-01"))?;
+let mut report = obj.validate()?;
 
 if report.is_valid() {
-    println!("Object is fully valid conforming to OCFL {}", report.version.unwrap());
+    println!("Object is fully valid.");
 } else {
-    for err in &report.errors {
-        eprintln!("Error [{}]: {}", err.code, err.message);
-    }
-    for warn in &report.warnings {
-        eprintln!("Warning [{}]: {}", warn.code, warn.message);
-    }
+    report.compact(); // Sort and deduplicate issues
+    println!("{}", report.to_string_pretty());
 }
 ```

@@ -16,6 +16,7 @@
 pub mod error;
 pub mod extension;
 pub mod object;
+pub mod repository;
 pub mod spec;
 pub mod storageroot;
 pub mod validation;
@@ -23,6 +24,7 @@ pub mod validation;
 pub use error::*;
 pub use extension::*;
 pub use object::*;
+pub use repository::*;
 pub use spec::*;
 pub use storageroot::*;
 pub use validation::*;

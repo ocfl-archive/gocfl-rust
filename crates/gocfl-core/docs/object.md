@@ -37,18 +37,21 @@ graph TD
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Initialized: OcflObject::init()
-    [*] --> Loaded: OcflObject::load()
+    [*] --> Initialized: create_object()
+    [*] --> Loaded: open_object() / load()
     
-    Initialized --> Staging: stage_file() / stage_reader()
-    Loaded --> Staging: stage_file() / stage_reader()
+    Initialized --> Staging: start_version()
+    Loaded --> Staging: start_version()
     
-    Staging --> Staging: more files staged
-    Staging --> Committed: commit_version(msg, user)
+    Staging --> Staging: add_file() / add_bytes()
+    Staging --> Committed: commit_version()
     
-    Committed --> Staging: new version update
-    Committed --> Extracting: extract_version()
+    Committed --> Staging: start_version()
+    Committed --> Extracting: extract()
     Committed --> Validating: validate()
+    
+    Extracting --> Committed
+    Validating --> Committed
 ```
 
 ---
@@ -60,20 +63,18 @@ sequenceDiagram
     autonumber
     actor Client as Application
     participant Obj as OcflObject
-    participant Utils as MultiDigestWriter
+    participant VB as VersionBuilder
     participant FS as Local Filesystem
 
-    Client->>Obj: stage_file("data/doc.pdf", "/local/doc.pdf")
-    Obj->>FS: open source file
-    Obj->>Utils: write to staging directory with MultiDigestWriter
-    Utils-->>Obj: digest (SHA-512) & bytes written
-    Obj->>Obj: record staged file in pending version state
-    
-    Client->>Obj: commit_version("Add report", User)
-    Obj->>FS: create version folder (e.g. "v1/content")
-    Obj->>FS: move staged files into version content directory
-    Obj->>Obj: update inventory manifest & state
+    Client->>Obj: start_version(user, "Add report")
+    Obj-->>Client: VersionBuilder
+    Client->>VB: add_file("data/doc.pdf", "/local/doc.pdf")
+    Client->>VB: add_bytes("meta.json", data)
+    Client->>Obj: commit_version(builder)
+    Obj->>FS: create version directory (e.g. "v1/content")
+    Obj->>FS: write / stage content files
+    Obj->>Obj: compute digests & update inventory manifest & state
     Obj->>FS: write "v1/inventory.json" & "v1/inventory.json.sha512"
     Obj->>FS: write root "inventory.json" & "inventory.json.sha512"
-    Obj-->>Client: Result<Ok>
+    Obj-->>Client: Result<String> (HEAD version)
 ```

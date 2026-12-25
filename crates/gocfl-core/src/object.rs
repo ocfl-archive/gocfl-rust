@@ -458,6 +458,27 @@ impl VersionBuilder {
         self.staged_files.remove(&norm);
         self
     }
+
+    /// Renames or moves a file within the new version state.
+    pub fn rename_file(
+        mut self,
+        source_logical_path: &str,
+        dest_logical_path: &str,
+    ) -> Result<Self> {
+        let norm_src = normalize_ocfl_path(source_logical_path);
+        let norm_dest = normalize_ocfl_path(dest_logical_path);
+        validate_ocfl_path(&norm_dest)?;
+
+        if let Some(source) = self.staged_files.remove(&norm_src) {
+            self.staged_files.insert(norm_dest, source);
+            Ok(self)
+        } else {
+            Err(OcflError::General(format!(
+                "Cannot rename: source file '{}' not found in staged version",
+                source_logical_path
+            )))
+        }
+    }
 }
 
 #[cfg(test)]

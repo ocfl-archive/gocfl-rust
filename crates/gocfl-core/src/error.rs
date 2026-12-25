@@ -46,6 +46,13 @@ pub enum OcflError {
     #[error("Object already exists at {0}")]
     ObjectAlreadyExists(PathBuf),
 
+    #[error("File '{path}' not found in object '{id}' (version '{version}')")]
+    FileNotFound {
+        id: String,
+        path: String,
+        version: String,
+    },
+
     #[error("Invalid inventory for object {id}: {reason}")]
     InvalidInventory { id: String, reason: String },
 
