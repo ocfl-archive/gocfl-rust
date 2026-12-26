@@ -15,14 +15,14 @@
  */
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs;
-use std::path::Path;
 use std::str::FromStr;
 
+use filesystem_core::{ReadOnlyFileSystem, WritableFileSystem};
 use gocfl_utils::DigestAlgorithm;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{OcflError, Result};
+use crate::fs_util;
 
 /// OCFL specification version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -251,47 +251,49 @@ pub struct Namaste;
 
 impl Namaste {
     /// Writes storage root Namaste file.
-    pub fn write_root(dir: &Path, version: OcflVersion) -> Result<()> {
+    pub fn write_root(fs: &dyn WritableFileSystem, dir: &str, version: OcflVersion) -> Result<()> {
         let filename = version.root_namaste_filename();
         let content = version.root_namaste_content();
-        fs::write(dir.join(filename), content)?;
+        let path = fs_util::join_path(dir, &filename);
+        fs_util::write_str(fs, &path, &content)?;
         Ok(())
     }
 
     /// Writes object Namaste file.
-    pub fn write_object(dir: &Path, version: OcflVersion) -> Result<()> {
+    pub fn write_object(fs: &dyn WritableFileSystem, dir: &str, version: OcflVersion) -> Result<()> {
         let filename = version.object_namaste_filename();
         let content = version.object_namaste_content();
-        fs::write(dir.join(filename), content)?;
+        let path = fs_util::join_path(dir, &filename);
+        fs_util::write_str(fs, &path, &content)?;
         Ok(())
     }
 
     /// Reads storage root Namaste file from a directory.
-    pub fn read_root(dir: &Path) -> Result<OcflVersion> {
+    pub fn read_root(fs: &dyn ReadOnlyFileSystem, dir: &str) -> Result<OcflVersion> {
         for version in &[OcflVersion::V1_1, OcflVersion::V1_0] {
-            let path = dir.join(version.root_namaste_filename());
-            if path.exists() {
-                let content = fs::read_to_string(&path)?;
+            let path = fs_util::join_path(dir, &version.root_namaste_filename());
+            if fs_util::exists(fs, &path) {
+                let content = fs_util::read_to_string(fs, &path)?;
                 if content.trim() == version.root_namaste_content().trim() {
                     return Ok(*version);
                 }
             }
         }
-        Err(OcflError::MissingNamaste(dir.to_path_buf()))
+        Err(OcflError::MissingNamaste(dir.to_string()))
     }
 
     /// Reads object Namaste file from a directory.
-    pub fn read_object(dir: &Path) -> Result<OcflVersion> {
+    pub fn read_object(fs: &dyn ReadOnlyFileSystem, dir: &str) -> Result<OcflVersion> {
         for version in &[OcflVersion::V1_1, OcflVersion::V1_0] {
-            let path = dir.join(version.object_namaste_filename());
-            if path.exists() {
-                let content = fs::read_to_string(&path)?;
+            let path = fs_util::join_path(dir, &version.object_namaste_filename());
+            if fs_util::exists(fs, &path) {
+                let content = fs_util::read_to_string(fs, &path)?;
                 if content.trim() == version.object_namaste_content().trim() {
                     return Ok(*version);
                 }
             }
         }
-        Err(OcflError::MissingNamaste(dir.to_path_buf()))
+        Err(OcflError::MissingNamaste(dir.to_string()))
     }
 }
 

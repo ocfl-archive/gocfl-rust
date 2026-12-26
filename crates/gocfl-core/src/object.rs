@@ -14,88 +14,112 @@
  * limitations under the License.
  */
 use std::collections::{BTreeMap, HashMap};
+use std::fmt;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use filesystem_core::{ReadOnlyFileSystem, WritableFileSystem};
 use gocfl_utils::{
     normalize_ocfl_path, now_ocfl_datetime, validate_ocfl_path, DigestAlgorithm,
 };
 use walkdir::WalkDir;
 
 use crate::error::{OcflError, Result};
+use crate::fs_util;
 use crate::spec::{Inventory, Namaste, OcflVersion, User, Version, VersionId};
 use crate::validation::ValidationReport;
 
 /// An OCFL Object instance managing inventory, versions, and validation.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct OcflObject {
-    path: PathBuf,
+    read_fs: Arc<dyn ReadOnlyFileSystem>,
+    write_fs: Option<Arc<dyn WritableFileSystem>>,
+    base_path: String,
     version: OcflVersion,
     inventory: Inventory,
 }
 
+impl fmt::Debug for OcflObject {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OcflObject")
+            .field("base_path", &self.base_path)
+            .field("writable", &self.write_fs.is_some())
+            .field("version", &self.version)
+            .field("inventory", &self.inventory)
+            .finish()
+    }
+}
+
 impl OcflObject {
-    /// Initializes a brand new OCFL Object at the given directory path.
+    /// Initializes a brand new OCFL Object at `base_path` inside `write_fs`.
     pub fn init(
-        path: PathBuf,
+        write_fs: Arc<dyn WritableFileSystem>,
+        base_path: impl Into<String>,
         id: impl Into<String>,
         version: OcflVersion,
         digest_algorithm: DigestAlgorithm,
         content_directory: Option<String>,
     ) -> Result<Self> {
-        if path.exists() {
-            if fs::read_dir(&path)?.next().is_some() {
-                return Err(OcflError::ObjectAlreadyExists(path));
+        let base_path = fs_util::normalize_rel_path(&base_path.into());
+        if fs_util::exists(write_fs.as_ref(), &base_path) {
+            if !write_fs.is_empty(&base_path)? {
+                return Err(OcflError::ObjectAlreadyExists(base_path));
             }
         } else {
-            fs::create_dir_all(&path)?;
+            write_fs.mkdir(&base_path)?;
         }
 
         // Write Namaste declaration
-        Namaste::write_object(&path, version)?;
+        Namaste::write_object(write_fs.as_ref(), &base_path, version)?;
 
         let inventory = Inventory::new(id, version, digest_algorithm, content_directory);
+        let read_fs = fs_util::as_read_fs(write_fs.clone());
 
         Ok(Self {
-            path,
+            read_fs,
+            write_fs: Some(write_fs),
+            base_path,
             version,
             inventory,
         })
     }
 
-    /// Loads an existing OCFL object from disk.
-    pub fn load(path: PathBuf) -> Result<Self> {
-        if !path.exists() {
-            return Err(OcflError::ObjectNotFound(
-                path.display().to_string(),
-                path.clone(),
-            ));
+    /// Loads an existing OCFL object from `read_fs` (with optional `write_fs` for mutations).
+    pub fn load(
+        read_fs: Arc<dyn ReadOnlyFileSystem>,
+        write_fs: Option<Arc<dyn WritableFileSystem>>,
+        base_path: impl Into<String>,
+    ) -> Result<Self> {
+        let base_path = fs_util::normalize_rel_path(&base_path.into());
+        if !fs_util::exists(read_fs.as_ref(), &base_path) {
+            return Err(OcflError::ObjectNotFound(base_path.clone(), base_path));
         }
 
-        let version = Namaste::read_object(&path)?;
-        let inventory_path = path.join("inventory.json");
-        if !inventory_path.exists() {
+        let version = Namaste::read_object(read_fs.as_ref(), &base_path)?;
+        let inventory_path = fs_util::join_path(&base_path, "inventory.json");
+        if !fs_util::exists(read_fs.as_ref(), &inventory_path) {
             return Err(OcflError::InvalidInventory {
-                id: path.display().to_string(),
+                id: base_path,
                 reason: "Missing root inventory.json".to_string(),
             });
         }
 
-        let inv_data = fs::read_to_string(&inventory_path)?;
+        let inv_data = fs_util::read_to_string(read_fs.as_ref(), &inventory_path)?;
         let inventory = Inventory::from_json(&inv_data)?;
 
         // Verify sidecar digest
         let sidecar_filename = format!("inventory.json.{}", inventory.digest_algorithm.as_str());
-        let sidecar_path = path.join(&sidecar_filename);
-        if !sidecar_path.exists() {
+        let sidecar_path = fs_util::join_path(&base_path, &sidecar_filename);
+        if !fs_util::exists(read_fs.as_ref(), &sidecar_path) {
             return Err(OcflError::InvalidInventory {
                 id: inventory.id.clone(),
                 reason: format!("Missing root inventory sidecar '{}'", sidecar_filename),
             });
         }
 
-        let sidecar_content = fs::read_to_string(&sidecar_path)?;
+        let sidecar_content = fs_util::read_to_string(read_fs.as_ref(), &sidecar_path)?;
         let expected_digest = sidecar_content.split_whitespace().next().unwrap_or("");
         let actual_digest = inventory.digest_algorithm.digest_bytes(inv_data.as_bytes());
 
@@ -107,14 +131,28 @@ impl OcflObject {
         }
 
         Ok(Self {
-            path,
+            read_fs,
+            write_fs,
+            base_path,
             version,
             inventory,
         })
     }
 
-    pub fn path(&self) -> &Path {
-        &self.path
+    pub fn read_fs(&self) -> &Arc<dyn ReadOnlyFileSystem> {
+        &self.read_fs
+    }
+
+    pub fn write_fs(&self) -> Option<&Arc<dyn WritableFileSystem>> {
+        self.write_fs.as_ref()
+    }
+
+    pub fn is_writable(&self) -> bool {
+        self.write_fs.is_some()
+    }
+
+    pub fn path(&self) -> &str {
+        &self.base_path
     }
 
     pub fn version(&self) -> OcflVersion {
@@ -132,6 +170,11 @@ impl OcflObject {
 
     /// Commits a version builder into this object, writing content files and updating inventory.
     pub fn commit_version(&mut self, builder: VersionBuilder) -> Result<String> {
+        let write_fs = self
+            .write_fs
+            .as_ref()
+            .ok_or_else(|| OcflError::ReadOnly(self.base_path.clone()))?;
+
         let is_first_version = self.inventory.versions.is_empty();
         let version_str = if is_first_version {
             "v1".to_string()
@@ -140,10 +183,10 @@ impl OcflObject {
             current_head.next().to_string()
         };
 
-        let version_dir = self.path.join(&version_str);
+        let version_dir = fs_util::join_path(&self.base_path, &version_str);
         let content_dir_name = self.inventory.content_directory_name().to_string();
-        let content_dir = version_dir.join(&content_dir_name);
-        fs::create_dir_all(&content_dir)?;
+        let content_dir = fs_util::join_path(&version_dir, &content_dir_name);
+        write_fs.mkdir(&content_dir)?;
 
         let mut new_state: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let digest_algo = self.inventory.digest_algorithm;
@@ -169,17 +212,20 @@ impl OcflObject {
             if !already_in_manifest {
                 // Must write to content directory
                 let rel_manifest_path = format!("{}/{}/{}", version_str, content_dir_name, logical_path);
-                let target_file_path = self.path.join(&rel_manifest_path);
-                if let Some(parent) = target_file_path.parent() {
-                    fs::create_dir_all(parent)?;
+                let target_file_path = fs_util::join_path(&self.base_path, &rel_manifest_path);
+                let parent = fs_util::parent_of(&target_file_path);
+                if !parent.is_empty() {
+                    write_fs.mkdir(parent)?;
                 }
 
                 match source_payload {
                     StagedFilePayload::Path(src_path) => {
-                        fs::copy(&src_path, &target_file_path)?;
+                        let mut src_file = File::open(&src_path)?;
+                        let mut dst_writer = write_fs.create(&target_file_path)?;
+                        io::copy(&mut src_file, &mut dst_writer)?;
                     }
                     StagedFilePayload::Bytes(bytes) => {
-                        fs::write(&target_file_path, bytes)?;
+                        write_fs.write_file(&target_file_path, &bytes)?;
                     }
                     StagedFilePayload::Inherited => {}
                 }
@@ -215,17 +261,33 @@ impl OcflObject {
         let sidecar_content = format!("{}  inventory.json\n", inv_digest);
 
         // Write version inventory
-        fs::write(version_dir.join("inventory.json"), &inv_json)?;
-        fs::write(version_dir.join(&sidecar_filename), &sidecar_content)?;
+        fs_util::write_str(
+            write_fs.as_ref(),
+            &fs_util::join_path(&version_dir, "inventory.json"),
+            &inv_json,
+        )?;
+        fs_util::write_str(
+            write_fs.as_ref(),
+            &fs_util::join_path(&version_dir, &sidecar_filename),
+            &sidecar_content,
+        )?;
 
         // Write root inventory
-        fs::write(self.path.join("inventory.json"), &inv_json)?;
-        fs::write(self.path.join(&sidecar_filename), &sidecar_content)?;
+        fs_util::write_str(
+            write_fs.as_ref(),
+            &fs_util::join_path(&self.base_path, "inventory.json"),
+            &inv_json,
+        )?;
+        fs_util::write_str(
+            write_fs.as_ref(),
+            &fs_util::join_path(&self.base_path, &sidecar_filename),
+            &sidecar_content,
+        )?;
 
         Ok(version_str)
     }
 
-    /// Extracts files of a specific version (or HEAD) into target_dir.
+    /// Extracts files of a specific version (or HEAD) into target_dir on the local filesystem.
     pub fn extract(&self, version_str: Option<&str>, target_dir: &Path) -> Result<()> {
         let v_id = version_str.unwrap_or(&self.inventory.head);
         let version = self
@@ -247,14 +309,16 @@ impl OcflObject {
                 .first()
                 .ok_or_else(|| OcflError::General("Empty manifest paths for digest".to_string()))?;
 
-            let src_full_path = self.path.join(src_rel_path);
+            let src_full_path = fs_util::join_path(&self.base_path, src_rel_path);
 
             for logical_path in logical_paths {
                 let dest_path = target_dir.join(logical_path);
                 if let Some(parent) = dest_path.parent() {
                     fs::create_dir_all(parent)?;
                 }
-                fs::copy(&src_full_path, &dest_path)?;
+                let mut reader = self.read_fs.open(&src_full_path)?;
+                let mut writer = File::create(&dest_path)?;
+                io::copy(&mut reader, &mut writer)?;
             }
         }
 
@@ -266,32 +330,32 @@ impl OcflObject {
         let mut report = ValidationReport::new();
 
         // 1. Namaste validation
-        match Namaste::read_object(&self.path) {
+        match Namaste::read_object(self.read_fs.as_ref(), &self.base_path) {
             Ok(v) => {
                 if v != self.version {
                     report.add_error(
                         "E038",
                         format!("Object Namaste version {} does not match expected {}", v, self.version),
-                        Some(self.path.display().to_string()),
+                        Some(self.base_path.clone()),
                     );
                 }
             }
             Err(e) => {
-                report.add_error("E003", format!("Object Namaste error: {}", e), Some(self.path.display().to_string()));
+                report.add_error("E003", format!("Object Namaste error: {}", e), Some(self.base_path.clone()));
             }
         }
 
         // 2. Inventory and Sidecar validation in root
-        let inv_path = self.path.join("inventory.json");
-        if !inv_path.exists() {
-            report.add_error("E063", "Missing inventory.json in object root", Some(self.path.display().to_string()));
+        let inv_path = fs_util::join_path(&self.base_path, "inventory.json");
+        if !fs_util::exists(self.read_fs.as_ref(), &inv_path) {
+            report.add_error("E063", "Missing inventory.json in object root", Some(self.base_path.clone()));
             return Ok(report);
         }
 
-        let inv_content = match fs::read_to_string(&inv_path) {
+        let inv_content = match fs_util::read_to_string(self.read_fs.as_ref(), &inv_path) {
             Ok(c) => c,
             Err(e) => {
-                report.add_error("E033", format!("Cannot read inventory.json: {}", e), Some(inv_path.display().to_string()));
+                report.add_error("E033", format!("Cannot read inventory.json: {}", e), Some(inv_path));
                 return Ok(report);
             }
         };
@@ -299,25 +363,25 @@ impl OcflObject {
         let root_inventory = match Inventory::from_json(&inv_content) {
             Ok(i) => i,
             Err(e) => {
-                report.add_error("E033", format!("Invalid JSON in inventory.json: {}", e), Some(inv_path.display().to_string()));
+                report.add_error("E033", format!("Invalid JSON in inventory.json: {}", e), Some(inv_path));
                 return Ok(report);
             }
         };
 
         let digest_algo = root_inventory.digest_algorithm;
         let sidecar_file = format!("inventory.json.{}", digest_algo.as_str());
-        let sidecar_path = self.path.join(&sidecar_file);
+        let sidecar_path = fs_util::join_path(&self.base_path, &sidecar_file);
 
-        if !sidecar_path.exists() {
-            report.add_error("E058", format!("Missing inventory sidecar {}", sidecar_file), Some(self.path.display().to_string()));
-        } else if let Ok(sidecar_text) = fs::read_to_string(&sidecar_path) {
+        if !fs_util::exists(self.read_fs.as_ref(), &sidecar_path) {
+            report.add_error("E058", format!("Missing inventory sidecar {}", sidecar_file), Some(self.base_path.clone()));
+        } else if let Ok(sidecar_text) = fs_util::read_to_string(self.read_fs.as_ref(), &sidecar_path) {
             let expected_digest = sidecar_text.split_whitespace().next().unwrap_or("");
             let calc_digest = digest_algo.digest_bytes(inv_content.as_bytes());
             if !expected_digest.eq_ignore_ascii_case(&calc_digest) {
                 report.add_error(
                     "E060",
                     format!("Root inventory digest mismatch (sidecar={}, calculated={})", expected_digest, calc_digest),
-                    Some(inv_path.display().to_string()),
+                    Some(inv_path),
                 );
             }
         }
@@ -325,16 +389,16 @@ impl OcflObject {
         // 3. Manifest file existence and digest check
         for (digest, files) in &root_inventory.manifest {
             for rel_file in files {
-                let full_file = self.path.join(rel_file);
-                if !full_file.exists() {
-                    report.add_error("E092", format!("Manifest file '{}' does not exist on disk", rel_file), Some(full_file.display().to_string()));
-                } else if let Ok(f) = File::open(&full_file) {
-                    if let Ok(actual_digest) = digest_algo.digest_reader(f) {
+                let full_file = fs_util::join_path(&self.base_path, rel_file);
+                if !fs_util::exists(self.read_fs.as_ref(), &full_file) {
+                    report.add_error("E092", format!("Manifest file '{}' does not exist", rel_file), Some(full_file));
+                } else if let Ok(reader) = self.read_fs.open(&full_file) {
+                    if let Ok(actual_digest) = digest_algo.digest_reader(reader) {
                         if !actual_digest.eq_ignore_ascii_case(digest) {
                             report.add_error(
                                 "E092",
-                                format!("File digest mismatch for '{}': manifest={}, disk={}", rel_file, digest, actual_digest),
-                                Some(full_file.display().to_string()),
+                                format!("File digest mismatch for '{}': manifest={}, calculated={}", rel_file, digest, actual_digest),
+                                Some(full_file),
                             );
                         }
                     }
@@ -349,12 +413,12 @@ impl OcflObject {
                     report.add_error(
                         "E050",
                         format!("Version {} state references digest {} not in manifest", v_id, digest),
-                        Some(self.path.display().to_string()),
+                        Some(self.base_path.clone()),
                     );
                 }
                 for lpath in logical_paths {
                     if let Err(e) = validate_ocfl_path(lpath) {
-                        report.add_error("E052", format!("Invalid logical path '{}' in version {}: {}", lpath, v_id, e), Some(self.path.display().to_string()));
+                        report.add_error("E052", format!("Invalid logical path '{}' in version {}: {}", lpath, v_id, e), Some(self.base_path.clone()));
                     }
                 }
             }
@@ -484,15 +548,17 @@ impl VersionBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use filesystem_core::LocalFileSystem;
     use tempfile::tempdir;
 
     #[test]
     fn test_create_and_update_object() {
         let dir = tempdir().unwrap();
-        let obj_dir = dir.path().join("obj1");
+        let fs: Arc<dyn WritableFileSystem> = Arc::new(LocalFileSystem::new(dir.path()).unwrap());
 
         let mut obj = OcflObject::init(
-            obj_dir.clone(),
+            fs,
+            "obj1",
             "test-object-1",
             OcflVersion::V1_1,
             DigestAlgorithm::Sha512,

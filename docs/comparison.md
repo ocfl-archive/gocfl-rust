@@ -20,6 +20,9 @@ This document compares the architectural paradigms, language choices, runtime ch
 | **OCFL v1.0 & v1.1** | Full Support | Full Support | Full Support |
 | **Layout Extensions** | 0002, 0003, 0004, 0006, 0007, 0010, 0011, 0012 | 0002, 0003, 0004, 0006, 0007, 0010, 0011, 0012 | 0002, 0003, 0004, 0006, 0007, 0010, 0011, 0012 |
 | **Digest Extensions** | 0001, 0009 | 0001, 0009 | 0001, 0009 |
+| **Built-in Extensions** | `initial`, `NNNN-gocfl-extension-manager` | — | `initial`, `NNNN-gocfl-extension-manager` |
+| **Config Init / Autoconfig** | `initconfig` + hooks + host probes/scripts | — | `initconfig` + `DefaultConfigProvider` / `InitializableConfig` / `Autoconfigurable` traits & hooks |
+| **CLI Commands** | Full suite incl. `version`, `initconfig`, `test` | Full suite | `init`, `create`, `add`, `extract`, `validate`, `version`, `initconfig`, `test` (`fixtures`, local dirs), `extension` |
 
 ---
 

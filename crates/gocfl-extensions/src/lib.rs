@@ -36,10 +36,13 @@ pub use layout_0011::*;
 pub use layout_0012::*;
 
 use std::sync::Arc;
-use gocfl_core::extension::ExtensionManager;
+use gocfl_core::extension::{ExtensionManager, ExtensionScope};
 
-/// Registers all standard numbered OCFL extensions into an ExtensionManager.
+/// Registers all standard numbered OCFL extensions and built-in manager extensions into an ExtensionManager.
 pub fn register_all_extensions(manager: &mut ExtensionManager) {
+    manager.register_builtins();
+    manager.register_extension(ExtensionScope::Object, Arc::new(Digest0001Extension::new()));
+    manager.register_extension(ExtensionScope::Object, Arc::new(Digest0009Extension::new()));
     manager.register_layout(Arc::new(FlatDirectLayout::new()));
     manager.register_layout(Arc::new(HashAndIdNTupleLayout::default()));
     manager.register_layout(Arc::new(HashedNTupleLayout::default()));
@@ -53,6 +56,7 @@ pub fn register_all_extensions(manager: &mut ExtensionManager) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gocfl_core::extension::{DEFAULT_EXTENSION_INITIAL_NAME, DEFAULT_EXTENSION_MANAGER_NAME};
 
     #[test]
     fn test_register_all() {
@@ -67,5 +71,15 @@ mod tests {
         assert!(list.contains(&EXTENSION_0010_NAME.to_string()));
         assert!(list.contains(&EXTENSION_0011_NAME.to_string()));
         assert!(list.contains(&EXTENSION_0012_NAME.to_string()));
+
+        let unique_names: Vec<String> = manager
+            .registered_unique_extensions()
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert!(unique_names.contains(&DEFAULT_EXTENSION_INITIAL_NAME.to_string()));
+        assert!(unique_names.contains(&DEFAULT_EXTENSION_MANAGER_NAME.to_string()));
+        assert!(unique_names.contains(&EXTENSION_0001_NAME.to_string()));
+        assert!(unique_names.contains(&EXTENSION_0009_NAME.to_string()));
     }
 }

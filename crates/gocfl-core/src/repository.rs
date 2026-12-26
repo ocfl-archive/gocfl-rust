@@ -20,15 +20,16 @@
 //! It provides developer-friendly abstractions for managing object lifecycles, transactional updates,
 //! direct file reads, bulk ingestion, and repository-wide validation.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
+use filesystem_core::{ReadOnlyFileSystem, WritableFileSystem};
 use gocfl_utils::{normalize_ocfl_path, DigestAlgorithm};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{OcflError, Result};
 use crate::extension::{ExtensionManager, StorageLayoutExtension};
+use crate::fs_util;
 use crate::object::{OcflObject, VersionBuilder};
 use crate::spec::{Inventory, OcflVersion, User};
 use crate::storageroot::StorageRoot;
@@ -104,8 +105,8 @@ pub struct ObjectDetails {
     pub versions: Vec<String>,
     /// Logical paths of all files in the current HEAD version.
     pub files: Vec<String>,
-    /// Absolute filesystem path to the object directory.
-    pub path: PathBuf,
+    /// Relative path to the object directory within the storage root filesystem.
+    pub path: String,
 }
 
 /// Fluent updater for staging file changes within a transactional [`OcflRepository::update_object`] callback.
@@ -237,18 +238,24 @@ impl OcflRepository {
 
     /// Initializes a new storage root and returns an [`OcflRepository`] instance.
     pub fn init(
-        path: PathBuf,
+        write_fs: Arc<dyn WritableFileSystem>,
+        base_path: impl Into<String>,
         version: OcflVersion,
         layout: Option<Arc<dyn StorageLayoutExtension>>,
         extension_manager: ExtensionManager,
     ) -> Result<Self> {
-        let root = StorageRoot::init(path, version, layout, extension_manager)?;
+        let root = StorageRoot::init(write_fs, base_path, version, layout, extension_manager)?;
         Ok(Self::new(root))
     }
 
-    /// Loads an existing storage root from disk and wraps it in an [`OcflRepository`].
-    pub fn load(path: PathBuf, extension_manager: ExtensionManager) -> Result<Self> {
-        let root = StorageRoot::load(path, extension_manager)?;
+    /// Loads an existing storage root from `read_fs` (with optional `write_fs`) and wraps it in an [`OcflRepository`].
+    pub fn load(
+        read_fs: Arc<dyn ReadOnlyFileSystem>,
+        write_fs: Option<Arc<dyn WritableFileSystem>>,
+        base_path: impl Into<String>,
+        extension_manager: ExtensionManager,
+    ) -> Result<Self> {
+        let root = StorageRoot::load(read_fs, write_fs, base_path, extension_manager)?;
         Ok(Self::new(root))
     }
 
@@ -290,7 +297,9 @@ impl OcflRepository {
         F: FnOnce(&mut ObjectUpdater) -> Result<()>,
     {
         let obj_path = self.storage_root.get_object_path(id)?;
-        let mut object = if obj_path.exists() && obj_path.join("inventory.json").exists() {
+        let read_fs = self.storage_root.read_fs().as_ref();
+        let inv_path = fs_util::join_path(&obj_path, "inventory.json");
+        let mut object = if fs_util::exists(read_fs, &obj_path) && fs_util::exists(read_fs, &inv_path) {
             self.storage_root.open_object(id)?
         } else {
             self.storage_root.create_object(
@@ -327,10 +336,11 @@ impl OcflRepository {
 impl Repository for OcflRepository {
     fn contains_object(&self, id: &str) -> Result<bool> {
         let obj_path = self.storage_root.get_object_path(id)?;
-        if !obj_path.exists() {
+        let read_fs = self.storage_root.read_fs().as_ref();
+        if !fs_util::exists(read_fs, &obj_path) {
             return Ok(false);
         }
-        let has_inventory = obj_path.join("inventory.json").exists();
+        let has_inventory = fs_util::exists(read_fs, &fs_util::join_path(&obj_path, "inventory.json"));
         Ok(has_inventory)
     }
 
@@ -357,7 +367,7 @@ impl Repository for OcflRepository {
             digest_algorithm: inv.digest_algorithm,
             versions,
             files,
-            path: obj.path().to_path_buf(),
+            path: obj.path().to_string(),
         })
     }
 
@@ -417,8 +427,8 @@ impl Repository for OcflRepository {
             .first()
             .ok_or_else(|| OcflError::General("Empty manifest paths".to_string()))?;
 
-        let full_path = obj.path().join(rel_path);
-        let bytes = fs::read(&full_path)?;
+        let full_path = fs_util::join_path(obj.path(), rel_path);
+        let bytes = obj.read_fs().read_file(&full_path)?;
         Ok(bytes)
     }
 
@@ -427,7 +437,7 @@ impl Repository for OcflRepository {
         let mut ids = Vec::new();
 
         for p in obj_paths {
-            if let Ok(obj) = OcflObject::load(p) {
+            if let Ok(obj) = OcflObject::load(self.storage_root.read_fs().clone(), None, p) {
                 ids.push(obj.inventory().id.clone());
             }
         }
@@ -447,8 +457,12 @@ impl Repository for OcflRepository {
 
     fn purge_object(&self, id: &str) -> Result<()> {
         let obj_path = self.storage_root.get_object_path(id)?;
-        if obj_path.exists() {
-            fs::remove_dir_all(&obj_path)?;
+        let write_fs = self
+            .storage_root
+            .write_fs()
+            .ok_or_else(|| OcflError::ReadOnly(obj_path.clone()))?;
+        if fs_util::exists(self.storage_root.read_fs().as_ref(), &obj_path) {
+            fs_util::remove_dir_all(write_fs.as_ref(), &obj_path)?;
         }
         Ok(())
     }
@@ -461,16 +475,19 @@ impl Repository for OcflRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use filesystem_core::LocalFileSystem;
+    use std::fs;
     use tempfile::tempdir;
 
     #[test]
     fn test_ocfl_repository_lifecycle() {
         let dir = tempdir().unwrap();
-        let repo_path = dir.path().join("repo");
+        let fs: Arc<dyn WritableFileSystem> = Arc::new(LocalFileSystem::new(dir.path()).unwrap());
 
         let manager = ExtensionManager::new();
         let repo = OcflRepository::init(
-            repo_path.clone(),
+            fs,
+            "repo",
             OcflVersion::V1_1,
             None,
             manager.clone(),
@@ -563,5 +580,52 @@ mod tests {
         // 9. Purge object
         repo.purge_object("item-002").unwrap();
         assert!(!repo.contains_object("item-002").unwrap());
+    }
+
+    #[test]
+    fn test_read_only_repository() {
+        let dir = tempdir().unwrap();
+        let rw_fs: Arc<dyn WritableFileSystem> = Arc::new(LocalFileSystem::new(dir.path()).unwrap());
+
+        let manager = ExtensionManager::new();
+        let rw_repo = OcflRepository::init(
+            rw_fs,
+            "repo",
+            OcflVersion::V1_1,
+            None,
+            manager.clone(),
+        )
+        .unwrap();
+
+        rw_repo
+            .update_object("item-ro", None, |updater| {
+                updater.add_bytes("hello.txt", b"read-only test".to_vec());
+                Ok(())
+            })
+            .unwrap();
+
+        let ro_fs: Arc<dyn ReadOnlyFileSystem> =
+            Arc::new(LocalFileSystem::with_read_only(dir.path(), true).unwrap());
+        let ro_repo = OcflRepository::load(ro_fs, None, "repo", manager).unwrap();
+
+        assert!(ro_repo.contains_object("item-ro").unwrap());
+        assert_eq!(ro_repo.read_file("item-ro", "hello.txt").unwrap(), b"read-only test");
+        assert!(ro_repo.validate_repository().unwrap().is_valid());
+
+        assert!(matches!(
+            ro_repo.update_object("item-ro", None, |updater| {
+                updater.add_bytes("new.txt", b"should fail".to_vec());
+                Ok(())
+            }),
+            Err(OcflError::ReadOnly(_))
+        ));
+        assert!(matches!(
+            ro_repo.purge_object("item-ro"),
+            Err(OcflError::ReadOnly(_))
+        ));
+        assert!(matches!(
+            ro_repo.storage_root().create_object("item-new", DigestAlgorithm::Sha512, None),
+            Err(OcflError::ReadOnly(_))
+        ));
     }
 }

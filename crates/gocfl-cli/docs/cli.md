@@ -15,6 +15,9 @@ graph TD
     gocfl --> add["add<br/>(Stage files & commit version)"]
     gocfl --> extract["extract<br/>(Extract version or head content)"]
     gocfl --> validate["validate<br/>(Validate object or storage root)"]
+    gocfl --> version["version<br/>(Build metadata & dependencies)"]
+    gocfl --> initconfig["initconfig<br/>(TOML config & extension defaults)"]
+    gocfl --> test["test / fixtures<br/>(Run OCFL test fixtures)"]
     gocfl --> extension["extension<br/>(list & info)"]
     
     extension --> ext_list["extension list"]
@@ -32,4 +35,7 @@ graph TD
 | **`gocfl add`** | Adds files to an object, updates manifest, and commits a new version. | [**add.md**](add.md) |
 | **`gocfl extract`** | Extracts files from HEAD or a specific version to a target directory. | [**extract.md**](extract.md) |
 | **`gocfl validate`** | Validates specification compliance, digests, and forward deltas. | [**validate.md**](validate.md) |
+| **`gocfl version`** | Displays build metadata, VCS information, and direct dependencies. | [**version.md**](version.md) |
+| **`gocfl initconfig`** | Creates `gocfl.toml`, extracts default extension configs, and runs config hooks. | [**initconfig.md**](initconfig.md) |
+| **`gocfl test`** (`fixtures`) | Runs validation and content checks against local OCFL test fixtures. | [**test.md**](test.md) |
 | **`gocfl extension`** | Lists all registered extensions and displays parameter details. | [**extension.md**](extension.md) |

@@ -11,7 +11,7 @@ classDiagram
     class StorageRoot {
         +PathBuf root_path
         +OcflVersion version
-        +Option~Arc~dyn StorageRootExtension~~ layout
+        +Option~Arc~dyn StorageLayoutExtension~~ layout
         +init(path, version, layout)$ Result~StorageRoot~
         +load(path)$ Result~StorageRoot~
         +object_path(id) Result~String~
@@ -20,14 +20,14 @@ classDiagram
         +validate() Result~ValidationReport~
     }
 
-    class StorageRootExtension {
+    class StorageLayoutExtension {
         <<trait>>
         +name() &str
-        +build_storage_root_path(id) Result~String~
-        +config_json() Result~String~
+        +build_storage_path(id) Result~String~
+        +to_json() Result~Value~
     }
 
-    StorageRoot o-- StorageRootExtension : uses layout
+    StorageRoot o-- StorageLayoutExtension : uses layout
 ```
 
 ---

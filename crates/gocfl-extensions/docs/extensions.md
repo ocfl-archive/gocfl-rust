@@ -90,13 +90,21 @@ Omits prefixes across multiple configured delimiters and hashes the non-prefixed
 
 ---
 
-## 3. Usage Example in Rust
+## 3. Registration & Usage Example in Rust
+
+`register_all_extensions(&mut manager)` registers:
+- Built-in extensions via `manager.register_builtins()` (`initial` and `NNNN-gocfl-extension-manager` in both `storageroot` and `object` scopes)
+- Digest extensions (`Digest0001Extension`, `Digest0009Extension`) in `ExtensionScope::Object`
+- All storage layout extensions (`0002`, `0003`, `0004`, `0006`, `0007`, `0010`, `0011`, `0012`) in `ExtensionScope::StorageRoot`
 
 ```rust
-use gocfl_extensions::layout0003::HashAndIdNTupleLayout;
-use gocfl_core::extension::StorageRootExtension;
+use gocfl_core::extension::{ExtensionManager, StorageLayoutExtension};
+use gocfl_extensions::{register_all_extensions, HashAndIdNTupleLayout};
 
-let layout = HashAndIdNTupleLayout::new("sha256", 3, 3);
-let path = layout.build_storage_root_path("ark:/12345/item01").unwrap();
+let mut manager = ExtensionManager::new();
+register_all_extensions(&mut manager);
+
+let layout = HashAndIdNTupleLayout::default();
+let path = layout.build_storage_path("ark:/12345/item01").unwrap();
 println!("Layout path: {}", path);
 ```

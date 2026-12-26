@@ -21,7 +21,7 @@ flowchart TD
         OcflObject["OcflObject<br/><i>(Object lifecycle, versioning, manifest/state)</i>"]
         Inventory["Inventory & Version<br/><i>(inventory.json, versions, fixities)</i>"]
         Validation["Validation Engine<br/><i>(E001-E111 compliance checks)</i>"]
-        ExtTraits["Extension Framework<br/><i>(StorageRootExtension, FixityExtension)</i>"]
+        ExtTraits["Extension Framework<br/><i>(ExtensionManager, Scopes, Autoconfig)</i>"]
 
         StorageRoot --> ExtTraits
         StorageRoot --> Validation
@@ -74,7 +74,7 @@ flowchart TD
 | **`gocfl-core`** | Core OCFL data models (`Inventory`, `Version`, `User`, `Namaste`, `OcflVersion`), storage abstraction (`StorageRoot`, `OcflObject`), high-level repository facade (`OcflRepository`), versioning, deduplication, and validation engine. | [**gocfl-core Docs**](crates/gocfl-core/docs/ocfl.md)<br/>- [OcflRepository](crates/gocfl-core/docs/repository.md)<br/>- [StorageRoot](crates/gocfl-core/docs/storageroot.md)<br/>- [OcflObject](crates/gocfl-core/docs/object.md)<br/>- [Inventory](crates/gocfl-core/docs/inventory.md)<br/>- [Validation](crates/gocfl-core/docs/validation.md)<br/>- [Version](crates/gocfl-core/docs/version.md)<br/>- [Extensions](crates/gocfl-core/docs/extension.md) |
 | **`gocfl-utils`** | Multi-hash stream calculation (`MultiDigestWriter`, `MultiDigestReader`), path validation & normalization, and ISO-8601 UTC timestamp handling. | [**gocfl-utils Docs**](crates/gocfl-utils/docs/checksum.md)<br/>- [Checksum](crates/gocfl-utils/docs/checksum.md)<br/>- [Paths](crates/gocfl-utils/docs/paths.md)<br/>- [Datetime](crates/gocfl-utils/docs/datetime.md) |
 | **`gocfl-extensions`** | Implementations of standard and community numbered extensions (0001, 0002, 0003, 0004, 0006, 0007, 0009, 0010, 0011, 0012). | [**gocfl-extensions Docs**](crates/gocfl-extensions/docs/extensions.md) |
-| **`gocfl-cli`** | Native command-line utility for repository initialization, object management, versioning, extraction, validation, and extension inspection. | [**gocfl-cli Docs**](crates/gocfl-cli/docs/cli.md)<br/>- [init](crates/gocfl-cli/docs/init.md)<br/>- [create](crates/gocfl-cli/docs/create.md)<br/>- [add](crates/gocfl-cli/docs/add.md)<br/>- [extract](crates/gocfl-cli/docs/extract.md)<br/>- [validate](crates/gocfl-cli/docs/validate.md)<br/>- [extension](crates/gocfl-cli/docs/extension.md) |
+| **`gocfl-cli`** | Native command-line utility for repository initialization, object management, versioning, extraction, validation, config generation, fixture testing, version reporting, and extension inspection. | [**gocfl-cli Docs**](crates/gocfl-cli/docs/cli.md)<br/>- [init](crates/gocfl-cli/docs/init.md)<br/>- [create](crates/gocfl-cli/docs/create.md)<br/>- [add](crates/gocfl-cli/docs/add.md)<br/>- [extract](crates/gocfl-cli/docs/extract.md)<br/>- [validate](crates/gocfl-cli/docs/validate.md)<br/>- [version](crates/gocfl-cli/docs/version.md)<br/>- [initconfig](crates/gocfl-cli/docs/initconfig.md)<br/>- [test / fixtures](crates/gocfl-cli/docs/test.md)<br/>- [extension](crates/gocfl-cli/docs/extension.md) |
 | **`gocfl-examples`** | Complete end-to-end repository lifecycle demonstration. | [**gocfl-examples Docs**](crates/gocfl-examples/docs/examples.md) |
 | **Repository Facade** | Detailed architecture, sequence diagrams, and client guide for `OcflRepository` (analog to `ocfl-java` / `gocfl`). | [**Repository Facade Guide**](docs/repository_facade.md) |
 | **Workspace Architecture** | Deep architectural walkthrough, lifecycle diagrams, and validation pipelines. | [**Architecture Guide**](docs/architecture.md) |
@@ -86,7 +86,9 @@ flowchart TD
 
 | Extension Name | Hook / Category | Description |
 | :--- | :--- | :--- |
-| **`0001-digest-algorithms`** | Fixity Digest | MD5, SHA-1, SHA-256, SHA-512, BLAKE2b-512. |
+| **`initial`** | Built-in (`storageroot`, `object`) | Pointer extension referencing `NNNN-gocfl-extension-manager` with default configs. |
+| **`NNNN-gocfl-extension-manager`** | Built-in (`storageroot`, `object`) | Built-in extension manager providing default `storageroot` and `object` configs. |
+| **`0001-digest-algorithms`** | Fixity Digest (`object`) | MD5, SHA-1, SHA-256, SHA-512, BLAKE2b-512. |
 | **`0002-flat-direct-storage-layout`** | Storage Root Layout | Direct 1:1 mapping of object identifiers to directory paths. |
 | **`0003-hash-and-id-n-tuple-storage-layout`** | Storage Root Layout | Hashed truncated N-tuple trees with percent-encoded object ID folder. |
 | **`0004-hashed-n-tuple-storage-layout`** | Storage Root Layout | Pure hashed N-tuple trees with full or short root folder. |
@@ -131,6 +133,15 @@ cargo run -p gocfl-cli -- validate --root ./my_repo
 
 # List available extensions
 cargo run -p gocfl-cli -- extension list
+
+# Show build metadata and direct dependencies
+cargo run -p gocfl-cli -- version
+
+# Generate gocfl.toml and extract default extension configs
+cargo run -p gocfl-cli -- initconfig ./my_config --extensions
+
+# Run OCFL test fixtures (local directory)
+cargo run -p gocfl-cli -- test ./path/to/ocfl-fixtures
 ```
 
 ---

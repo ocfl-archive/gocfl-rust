@@ -20,7 +20,7 @@ flowchart TD
         OBJ["OcflObject<br/><i>(Object lifecycle, versioning, manifest/state)</i>"]
         INV["Inventory & Version<br/><i>(inventory.json, versions, fixities)</i>"]
         VAL["Validation Engine<br/><i>(E001-E111 error & warning checks)</i>"]
-        EXT_TRAIT["Extension Traits & Registry<br/><i>(StorageRootExtension, FixityExtension)</i>"]
+        EXT_TRAIT["ExtensionManager & Traits<br/><i>(ExtensionScope, StorageLayoutExtension, DefaultConfigProvider, Autoconfigurable)</i>"]
 
         REPO --> SR
         REPO --> OBJ

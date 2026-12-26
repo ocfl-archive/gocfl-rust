@@ -13,7 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-use std::path::PathBuf;
 use thiserror::Error;
 use gocfl_utils::UtilError;
 
@@ -29,22 +28,25 @@ pub enum OcflError {
     Util(#[from] UtilError),
 
     #[error("Storage root already exists at {0}")]
-    StorageRootAlreadyExists(PathBuf),
+    StorageRootAlreadyExists(String),
 
     #[error("Storage root not found at {0}")]
-    StorageRootNotFound(PathBuf),
+    StorageRootNotFound(String),
 
     #[error("Invalid Namaste declaration: {0}")]
     InvalidNamaste(String),
 
     #[error("Missing Namaste declaration at {0}")]
-    MissingNamaste(PathBuf),
+    MissingNamaste(String),
 
     #[error("Object not found with id '{0}' (expected at {1})")]
-    ObjectNotFound(String, PathBuf),
+    ObjectNotFound(String, String),
 
     #[error("Object already exists at {0}")]
-    ObjectAlreadyExists(PathBuf),
+    ObjectAlreadyExists(String),
+
+    #[error("Filesystem is read-only: {0}")]
+    ReadOnly(String),
 
     #[error("File '{path}' not found in object '{id}' (version '{version}')")]
     FileNotFound {

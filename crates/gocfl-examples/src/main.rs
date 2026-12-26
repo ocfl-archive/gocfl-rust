@@ -17,6 +17,7 @@ use std::fs;
 use std::sync::Arc;
 
 use anyhow::Result;
+use filesystem_core::{LocalFileSystem, WritableFileSystem};
 use gocfl_core::extension::ExtensionManager;
 use gocfl_core::repository::{OcflRepository, Repository, VersionInfo};
 use gocfl_core::spec::{OcflVersion, User};
@@ -40,13 +41,14 @@ fn main() -> Result<()> {
     println!("--- Part 1: Low-Level StorageRoot & OcflObject ---");
     println!("1. Initializing Storage Root with 0003-hash-and-id-n-tuple-storage-layout...");
     let layout = Arc::new(HashAndIdNTupleLayout::new("sha256", 3, 3));
-    let root = StorageRoot::init(root_path.clone(), OcflVersion::V1_1, Some(layout), manager)?;
+    let write_fs: Arc<dyn WritableFileSystem> = Arc::new(LocalFileSystem::new(tmp.path())?);
+    let root = StorageRoot::init(write_fs, "ocfl_repository", OcflVersion::V1_1, Some(layout), manager)?;
     println!("   Root initialized at: {}", root_path.display());
 
     // 2. Create Object 'ark:/12345/item01'
     println!("\n2. Creating OCFL object 'ark:/12345/item01'...");
     let mut object = root.create_object("ark:/12345/item01", DigestAlgorithm::Sha512, None)?;
-    println!("   Object path: {}", object.path().display());
+    println!("   Object path: {}", object.path());
 
     // 3. Commit Version 1
     println!("\n3. Staging and committing Version 1...");

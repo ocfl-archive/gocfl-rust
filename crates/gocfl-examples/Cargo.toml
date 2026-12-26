@@ -10,5 +10,6 @@ repository.workspace = true
 gocfl-utils.workspace = true
 gocfl-core.workspace = true
 gocfl-extensions.workspace = true
+filesystem-core.workspace = true
 anyhow.workspace = true
 tempfile.workspace = true

@@ -3,10 +3,10 @@
 `gocfl-rust` is a Rust implementation of the [Oxford Common File Layout (OCFL)](https://ocfl.io/) specification (v1.0 & v1.1).
 
 ## Architecture & Crates
-- `crates/gocfl-core`: Core OCFL domain logic (`StorageRoot`, `OcflObject`, `Inventory`, `Namaste`, `ValidationReport`, `ExtensionManager`).
-- `crates/gocfl-extensions`: Standard numbered community extensions (`0002` through `0012`).
+- `crates/gocfl-core`: Core OCFL domain logic (`StorageRoot`, `OcflObject`, `Inventory`, `Namaste`, `ValidationReport`, `ExtensionManager`, built-in `initial` & `NNNN-gocfl-extension-manager` extensions, `DefaultConfigProvider`/`InitializableConfig`/`Autoconfigurable` traits).
+- `crates/gocfl-extensions`: Standard numbered community digest and layout extensions (`0001` through `0012`).
 - `crates/gocfl-utils`: Digest algorithms, OCFL RFC3339 datetime handling, path normalization.
-- `crates/gocfl-cli`: CLI executable using `clap`.
+- `crates/gocfl-cli`: CLI executable using `clap` (`init`, `create`, `add`, `extract`, `validate`, `version`, `initconfig`, `test`/`fixtures`, `extension`).
 - `crates/gocfl-examples`: Standalone examples demonstrating end-to-end workflows.
 
 ## Code Style & Conventions

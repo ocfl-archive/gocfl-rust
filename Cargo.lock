@@ -241,6 +241,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "filesystem-core"
+version = "0.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f48078ff1b04d6c5e40d0657d0f694c5dfb169c5af78a8524a260664748c75f9"
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -296,12 +302,16 @@ name = "gocfl-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "clap",
+ "filesystem-core",
  "gocfl-core",
  "gocfl-extensions",
  "gocfl-utils",
+ "regex",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -309,6 +319,7 @@ name = "gocfl-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "filesystem-core",
  "gocfl-utils",
  "serde",
  "serde_json",
@@ -322,6 +333,7 @@ name = "gocfl-examples"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "filesystem-core",
  "gocfl-core",
  "gocfl-extensions",
  "gocfl-utils",

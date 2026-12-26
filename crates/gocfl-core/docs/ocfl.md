@@ -23,7 +23,7 @@ graph TD
     end
 
     subgraph "Extensions & Layouts"
-        SR --> EXT["ExtensionRegistry<br/>(StorageRootExtension, FixityExtension)"]
+        SR --> EXT["ExtensionManager<br/>(StorageLayoutExtension, DefaultConfigProvider, Autoconfigurable)"]
     end
 ```
 

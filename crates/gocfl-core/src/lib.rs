@@ -15,6 +15,7 @@
  */
 pub mod error;
 pub mod extension;
+pub(crate) mod fs_util;
 pub mod object;
 pub mod repository;
 pub mod spec;

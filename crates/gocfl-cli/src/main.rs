@@ -13,12 +13,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-use std::path::PathBuf;
+mod initconfig;
+mod test_cmd;
+mod version;
+
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
+use filesystem_core::{LocalFileSystem, ReadOnlyFileSystem, WritableFileSystem};
 use gocfl_core::extension::{ExtensionManager, StorageLayoutExtension};
 use gocfl_core::object::OcflObject;
 use gocfl_core::spec::{OcflVersion, User};
@@ -26,13 +32,9 @@ use gocfl_core::storageroot::StorageRoot;
 use gocfl_extensions::{
     register_all_extensions, DifferentialNTupleOmitPrefixLayout, DirectCleanPathLayout,
     FlatDirectLayout, FlatOmitPrefixLayout, HashAndIdNTupleLayout, HashAndNoPrefixIdNTupleLayout,
-    HashedNTupleLayout, NTupleOmitPrefixLayout, EXTENSION_0001_DESCRIPTION, EXTENSION_0001_NAME,
-    EXTENSION_0002_DESCRIPTION, EXTENSION_0002_NAME, EXTENSION_0003_DESCRIPTION,
-    EXTENSION_0003_NAME, EXTENSION_0004_DESCRIPTION, EXTENSION_0004_NAME,
-    EXTENSION_0006_DESCRIPTION, EXTENSION_0006_NAME, EXTENSION_0007_DESCRIPTION,
-    EXTENSION_0007_NAME, EXTENSION_0009_DESCRIPTION, EXTENSION_0009_NAME,
-    EXTENSION_0010_DESCRIPTION, EXTENSION_0010_NAME, EXTENSION_0011_DESCRIPTION,
-    EXTENSION_0011_NAME, EXTENSION_0012_DESCRIPTION, EXTENSION_0012_NAME,
+    HashedNTupleLayout, NTupleOmitPrefixLayout, EXTENSION_0001_NAME, EXTENSION_0002_NAME,
+    EXTENSION_0003_NAME, EXTENSION_0004_NAME, EXTENSION_0006_NAME, EXTENSION_0007_NAME,
+    EXTENSION_0009_NAME, EXTENSION_0010_NAME, EXTENSION_0011_NAME, EXTENSION_0012_NAME,
 };
 use gocfl_utils::DigestAlgorithm;
 
@@ -160,6 +162,66 @@ enum Commands {
         object_path: Option<PathBuf>,
     },
 
+    /// Show version details and direct dependencies
+    Version,
+
+    /// Initialize gocfl configuration in TOML format and optionally extract extension templates/scripts
+    Initconfig {
+        /// Path to configuration folder (defaults to current directory)
+        config_folder: Option<PathBuf>,
+
+        /// Name or path of TOML config file
+        #[arg(long, default_value = "gocfl.toml")]
+        toml: String,
+
+        /// Folder for extension templates
+        #[arg(long, default_value = "extensions")]
+        extension_folder: String,
+
+        /// Folder for extension scripts
+        #[arg(long, default_value = "scripts")]
+        script_folder: String,
+
+        /// Store all configuration options instead of minimal configuration
+        #[arg(long)]
+        fullconfig: bool,
+
+        /// Extract default extension templates
+        #[arg(long)]
+        extensions: bool,
+
+        /// Extract extension scripts (enables InitializableConfig::init_config)
+        #[arg(long)]
+        scripts: bool,
+
+        /// Comma-separated list of storage root default extensions (use '*' for all)
+        #[arg(long, value_delimiter = ',')]
+        storageroot_extensions: Vec<String>,
+
+        /// Comma-separated list of object default extensions (use '*' for all)
+        #[arg(long, value_delimiter = ',')]
+        object_extensions: Vec<String>,
+    },
+
+    /// Check gocfl against OCFL test fixtures
+    #[command(alias = "fixtures")]
+    Test {
+        /// Path to OCFL test fixtures directory
+        fixture_path: PathBuf,
+
+        /// Filter to a single fixture folder name
+        #[arg(short = 'p', long)]
+        object_path: Option<String>,
+
+        /// Skip content fixture create/extract tests
+        #[arg(long)]
+        skip_content: bool,
+
+        /// Write a Markdown test report (in English) to the given file path
+        #[arg(long)]
+        report_md: Option<PathBuf>,
+    },
+
     /// List or inspect OCFL extensions
     Extension {
         #[command(subcommand)]
@@ -194,6 +256,32 @@ fn build_layout_by_name(name: &str) -> Result<Arc<dyn StorageLayoutExtension>> {
     }
 }
 
+fn open_local_rw(path: &Path, create_if_missing: bool) -> Result<Arc<dyn WritableFileSystem>> {
+    if create_if_missing && !path.exists() {
+        fs::create_dir_all(path)
+            .with_context(|| format!("Failed to create directory {}", path.display()))?;
+    }
+    let fs = LocalFileSystem::new(path)
+        .with_context(|| format!("Failed to open local filesystem at {}", path.display()))?;
+    Ok(Arc::new(fs))
+}
+
+fn open_local_ro_rw(
+    path: &Path,
+) -> Result<(Arc<dyn ReadOnlyFileSystem>, Arc<dyn WritableFileSystem>)> {
+    let fs = Arc::new(
+        LocalFileSystem::new(path)
+            .with_context(|| format!("Failed to open local filesystem at {}", path.display()))?,
+    );
+    Ok((fs.clone(), fs))
+}
+
+fn open_local_ro(path: &Path) -> Result<Arc<dyn ReadOnlyFileSystem>> {
+    let fs = LocalFileSystem::with_read_only(path, true)
+        .with_context(|| format!("Failed to open read-only filesystem at {}", path.display()))?;
+    Ok(Arc::new(fs))
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let mut manager = ExtensionManager::new();
@@ -212,7 +300,8 @@ fn main() -> Result<()> {
                 None
             };
 
-            StorageRoot::init(root.clone(), ver, layout_ext, manager)
+            let write_fs = open_local_rw(&root, true)?;
+            StorageRoot::init(write_fs, "", ver, layout_ext, manager)
                 .with_context(|| format!("Failed to init storage root at {}", root.display()))?;
 
             println!("Initialized OCFL {} storage root at {}", ver, root.display());
@@ -231,11 +320,16 @@ fn main() -> Result<()> {
             let algo = DigestAlgorithm::from_str(&digest_algorithm)?;
             let ver = OcflVersion::from_str(&ocfl_version)?;
 
-            let obj = if let Some(r) = root {
-                let sroot = StorageRoot::load(r, manager)?;
-                sroot.create_object(&id, algo, None)?
+            let (obj, display_path) = if let Some(r) = root {
+                let (read_fs, write_fs) = open_local_ro_rw(&r)?;
+                let sroot = StorageRoot::load(read_fs, Some(write_fs), "", manager)?;
+                let obj = sroot.create_object(&id, algo, None)?;
+                let display = r.join(obj.path());
+                (obj, display)
             } else if let Some(p) = object_path {
-                OcflObject::init(p, id, ver, algo, None)?
+                let write_fs = open_local_rw(&p, true)?;
+                let obj = OcflObject::init(write_fs, "", id, ver, algo, None)?;
+                (obj, p)
             } else {
                 bail!("Must provide either --root or --object-path");
             };
@@ -243,7 +337,7 @@ fn main() -> Result<()> {
             println!(
                 "Created OCFL object '{}' at {}",
                 obj.inventory().id,
-                obj.path().display()
+                display_path.display()
             );
         }
 
@@ -260,10 +354,12 @@ fn main() -> Result<()> {
         } => {
             let mut obj = if let Some(r) = root {
                 let obj_id = id.context("--id is required when --root is specified")?;
-                let sroot = StorageRoot::load(r, manager)?;
+                let (read_fs, write_fs) = open_local_ro_rw(&r)?;
+                let sroot = StorageRoot::load(read_fs, Some(write_fs), "", manager)?;
                 sroot.open_object(&obj_id)?
             } else if let Some(p) = object_path {
-                OcflObject::load(p)?
+                let (read_fs, write_fs) = open_local_ro_rw(&p)?;
+                OcflObject::load(read_fs, Some(write_fs), "")?
             } else {
                 bail!("Must provide either --root or --object-path");
             };
@@ -305,10 +401,12 @@ fn main() -> Result<()> {
         } => {
             let obj = if let Some(r) = root {
                 let obj_id = id.context("--id is required when --root is specified")?;
-                let sroot = StorageRoot::load(r, manager)?;
+                let read_fs = open_local_ro(&r)?;
+                let sroot = StorageRoot::load(read_fs, None, "", manager)?;
                 sroot.open_object(&obj_id)?
             } else if let Some(p) = object_path {
-                OcflObject::load(p)?
+                let read_fs = open_local_ro(&p)?;
+                OcflObject::load(read_fs, None, "")?
             } else {
                 bail!("Must provide either --root or --object-path");
             };
@@ -324,14 +422,16 @@ fn main() -> Result<()> {
 
         Commands::Validate { root, object_path } => {
             if let Some(r) = root {
-                let sroot = StorageRoot::load(r, manager)?;
+                let read_fs = open_local_ro(&r)?;
+                let sroot = StorageRoot::load(read_fs, None, "", manager)?;
                 let report = sroot.validate()?;
                 print!("{}", report.to_string_pretty());
                 if !report.is_valid() {
                     std::process::exit(1);
                 }
             } else if let Some(p) = object_path {
-                let obj = OcflObject::load(p)?;
+                let read_fs = open_local_ro(&p)?;
+                let obj = OcflObject::load(read_fs, None, "")?;
                 let report = obj.validate()?;
                 print!("{}", report.to_string_pretty());
                 if !report.is_valid() {
@@ -342,23 +442,62 @@ fn main() -> Result<()> {
             }
         }
 
+        Commands::Version => {
+            print!("{}", version::format_version_info());
+        }
+
+        Commands::Initconfig {
+            config_folder,
+            toml,
+            extension_folder,
+            script_folder,
+            fullconfig,
+            extensions,
+            scripts,
+            storageroot_extensions,
+            object_extensions,
+        } => {
+            initconfig::run_initconfig(
+                &manager,
+                initconfig::InitConfigOptions {
+                    config_folder,
+                    toml_file: toml,
+                    extension_folder,
+                    script_folder,
+                    full_config: fullconfig,
+                    extract_extensions: extensions,
+                    extract_scripts: scripts,
+                    storageroot_extensions,
+                    object_extensions,
+                },
+            )?;
+        }
+
+        Commands::Test {
+            fixture_path,
+            object_path,
+            skip_content,
+            report_md,
+        } => {
+            test_cmd::run_test_command(
+                &fixture_path,
+                object_path.as_deref(),
+                skip_content,
+                report_md.as_deref(),
+                &manager,
+            )?;
+        }
+
         Commands::Extension { sub } => match sub {
             ExtensionCommands::List => {
                 println!("Available OCFL Extensions:\n");
-                let exts = [
-                    (EXTENSION_0001_NAME, EXTENSION_0001_DESCRIPTION),
-                    (EXTENSION_0002_NAME, EXTENSION_0002_DESCRIPTION),
-                    (EXTENSION_0003_NAME, EXTENSION_0003_DESCRIPTION),
-                    (EXTENSION_0004_NAME, EXTENSION_0004_DESCRIPTION),
-                    (EXTENSION_0006_NAME, EXTENSION_0006_DESCRIPTION),
-                    (EXTENSION_0007_NAME, EXTENSION_0007_DESCRIPTION),
-                    (EXTENSION_0009_NAME, EXTENSION_0009_DESCRIPTION),
-                    (EXTENSION_0010_NAME, EXTENSION_0010_DESCRIPTION),
-                    (EXTENSION_0011_NAME, EXTENSION_0011_DESCRIPTION),
-                    (EXTENSION_0012_NAME, EXTENSION_0012_DESCRIPTION),
-                ];
-                for (name, desc) in exts {
-                    println!("  - {}: {}", name, desc);
+                for entry in manager.registered_extensions() {
+                    println!(
+                        "  - [{}] {}: {}",
+                        entry.scope,
+                        entry.name,
+                        entry.extension.description()
+                    );
                 }
             }
 
