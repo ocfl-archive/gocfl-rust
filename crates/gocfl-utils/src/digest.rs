@@ -74,11 +74,11 @@ impl DigestAlgorithm {
             Self::Sha1 => HasherInstance::Sha1(sha1::Sha1::new()),
             Self::Blake2b512 => HasherInstance::Blake2b512(blake2::Blake2b512::new()),
             Self::Blake2b160 => {
-                HasherInstance::Blake2b160(blake2::Blake2b::<blake2::digest::consts::U20>::new())
+                HasherInstance::Blake2b160(blake2::Blake2b::<digest::consts::U20>::new())
             }
             Self::Blake2b256 => HasherInstance::Blake2b256(blake2::Blake2b256::new()),
             Self::Blake2b384 => {
-                HasherInstance::Blake2b384(blake2::Blake2b::<blake2::digest::consts::U48>::new())
+                HasherInstance::Blake2b384(blake2::Blake2b::<digest::consts::U48>::new())
             }
             Self::Blake2s256 => HasherInstance::Blake2s256(blake2::Blake2s256::new()),
             Self::Sha512256 => HasherInstance::Sha512256(sha2::Sha512_256::new()),
@@ -166,9 +166,9 @@ pub enum HasherInstance {
     Md5(md5::Md5),
     Sha1(sha1::Sha1),
     Blake2b512(blake2::Blake2b512),
-    Blake2b160(blake2::Blake2b<blake2::digest::consts::U20>),
+    Blake2b160(blake2::Blake2b<digest::consts::U20>),
     Blake2b256(blake2::Blake2b256),
-    Blake2b384(blake2::Blake2b<blake2::digest::consts::U48>),
+    Blake2b384(blake2::Blake2b<digest::consts::U48>),
     Blake2s256(blake2::Blake2s256),
     Sha512256(sha2::Sha512_256),
     Sha3256(sha3::Sha3_256),
