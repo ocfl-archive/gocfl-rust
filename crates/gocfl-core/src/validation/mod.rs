@@ -226,7 +226,7 @@ impl ErrorCode {
 impl FromStr for ErrorCode {
     type Err = std::convert::Infallible;
 
-    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         let code = match s.trim() {
             "E000" => ErrorCode::E000,
             "E001" => ErrorCode::E001,
@@ -382,7 +382,7 @@ impl fmt::Display for ErrorCode {
 }
 
 impl Serialize for ErrorCode {
-    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
@@ -391,12 +391,13 @@ impl Serialize for ErrorCode {
 }
 
 impl<'de> Deserialize<'de> for ErrorCode {
-    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        Ok(s.parse().unwrap())
+        let code = s.parse().map_err(serde::de::Error::custom)?;
+        Ok(code)
     }
 }
 
@@ -906,11 +907,11 @@ impl ValidationReport {
             let b_sr = b_ctx.starts_with("storage root");
 
             if a_sr != b_sr {
-                if a_sr {
-                    return Ordering::Less;
+                return if a_sr {
+                    Ordering::Less
                 } else {
-                    return Ordering::Greater;
-                }
+                    Ordering::Greater
+                };
             }
 
             let key_a = format!("{}{}{}{}", a_ctx, a.code, a.message, a.path.as_deref().unwrap_or(""));

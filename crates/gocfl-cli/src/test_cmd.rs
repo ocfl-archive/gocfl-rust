@@ -200,7 +200,7 @@ fn infer_category_from_fixture_name(name: &str) -> Category {
 }
 
 fn content_fixture_versions(fixture_dir: &Path) -> Result<Vec<String>> {
-    let re = Regex::new(r"^v([1-9][0-9]*)$").unwrap();
+    let re = Regex::new(r"^v([1-9][0-9]*)$")?;
     let mut numbered: Vec<(usize, String)> = Vec::new();
     for sub in list_subdirs(fixture_dir)? {
         let name = match sub.file_name() {

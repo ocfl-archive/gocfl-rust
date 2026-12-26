@@ -18,8 +18,6 @@ use std::fmt;
 use std::io::{self, Read, Write};
 use std::str::FromStr;
 
-use blake2::digest::VariableOutput;
-use blake2::Blake2bVar;
 use digest::Digest;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -76,22 +74,11 @@ impl DigestAlgorithm {
             Self::Sha1 => HasherInstance::Sha1(sha1::Sha1::new()),
             Self::Blake2b512 => HasherInstance::Blake2b512(blake2::Blake2b512::new()),
             Self::Blake2b160 => {
-                HasherInstance::Blake2bVar {
-                    hasher: Blake2bVar::new(20).expect("20 bytes is valid for blake2b"),
-                    output_size: 20,
-                }
+                HasherInstance::Blake2b160(blake2::Blake2b::<blake2::digest::consts::U20>::new())
             }
-            Self::Blake2b256 => {
-                HasherInstance::Blake2bVar {
-                    hasher: Blake2bVar::new(32).expect("32 bytes is valid for blake2b"),
-                    output_size: 32,
-                }
-            }
+            Self::Blake2b256 => HasherInstance::Blake2b256(blake2::Blake2b256::new()),
             Self::Blake2b384 => {
-                HasherInstance::Blake2bVar {
-                    hasher: Blake2bVar::new(48).expect("48 bytes is valid for blake2b"),
-                    output_size: 48,
-                }
+                HasherInstance::Blake2b384(blake2::Blake2b::<blake2::digest::consts::U48>::new())
             }
             Self::Blake2s256 => HasherInstance::Blake2s256(blake2::Blake2s256::new()),
             Self::Sha512256 => HasherInstance::Sha512256(sha2::Sha512_256::new()),
@@ -179,10 +166,9 @@ pub enum HasherInstance {
     Md5(md5::Md5),
     Sha1(sha1::Sha1),
     Blake2b512(blake2::Blake2b512),
-    Blake2bVar {
-        hasher: Blake2bVar,
-        output_size: usize,
-    },
+    Blake2b160(blake2::Blake2b<blake2::digest::consts::U20>),
+    Blake2b256(blake2::Blake2b256),
+    Blake2b384(blake2::Blake2b<blake2::digest::consts::U48>),
     Blake2s256(blake2::Blake2s256),
     Sha512256(sha2::Sha512_256),
     Sha3256(sha3::Sha3_256),
@@ -198,7 +184,9 @@ impl HasherInstance {
             Self::Md5(h) => Digest::update(h, data),
             Self::Sha1(h) => Digest::update(h, data),
             Self::Blake2b512(h) => Digest::update(h, data),
-            Self::Blake2bVar { hasher, .. } => blake2::digest::Update::update(hasher, data),
+            Self::Blake2b160(h) => Digest::update(h, data),
+            Self::Blake2b256(h) => Digest::update(h, data),
+            Self::Blake2b384(h) => Digest::update(h, data),
             Self::Blake2s256(h) => Digest::update(h, data),
             Self::Sha512256(h) => Digest::update(h, data),
             Self::Sha3256(h) => Digest::update(h, data),
@@ -214,11 +202,9 @@ impl HasherInstance {
             Self::Md5(h) => hex::encode(h.finalize()),
             Self::Sha1(h) => hex::encode(h.finalize()),
             Self::Blake2b512(h) => hex::encode(h.finalize()),
-            Self::Blake2bVar { hasher, output_size } => {
-                let mut buf = vec![0u8; output_size];
-                hasher.finalize_variable(&mut buf).expect("finalize variable");
-                hex::encode(buf)
-            }
+            Self::Blake2b160(h) => hex::encode(h.finalize()),
+            Self::Blake2b256(h) => hex::encode(h.finalize()),
+            Self::Blake2b384(h) => hex::encode(h.finalize()),
             Self::Blake2s256(h) => hex::encode(h.finalize()),
             Self::Sha512256(h) => hex::encode(h.finalize()),
             Self::Sha3256(h) => hex::encode(h.finalize()),
@@ -391,5 +377,17 @@ mod tests {
             let digest = algo.digest_bytes(b"test data");
             assert!(!digest.is_empty());
         }
+    }
+
+    #[test]
+    fn test_blake2b_variable_output_sizes() {
+        let data = b"abc";
+
+        assert_eq!(DigestAlgorithm::Blake2b160.digest_bytes(data).len(), 40);
+        assert_eq!(
+            DigestAlgorithm::Blake2b256.digest_bytes(data),
+            "bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319"
+        );
+        assert_eq!(DigestAlgorithm::Blake2b384.digest_bytes(data).len(), 96);
     }
 }

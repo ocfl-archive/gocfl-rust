@@ -37,3 +37,4 @@ desktop.ini
 cobertura.xml
 lcov.info
 tarpaulin-report.html
+/qodana.yaml
