@@ -27,10 +27,24 @@ graph TD
 
 ---
 
-## 2. Storage Layout Details
+## 2. Digest Algorithm Extensions
+
+Both digest extensions are registered in the `object` scope. Their extension structs describe the numbered extension configuration; digest calculation and supported algorithm parsing are provided by `gocfl-utils::DigestAlgorithm`.
+
+### 0001: Digest Algorithms
+
+Supports `md5`, `sha1`, `sha256`, `sha512`, and `blake2b-512`. Its configuration contains only `extensionName`.
+
+### 0009: Digest Algorithms
+
+Adds `blake2b-160`, `blake2b-256`, `blake2b-384`, `blake2s-256`, `sha512/256`, `sha3-256`, `sha3-384`, and `sha3-512`. Its configuration contains only `extensionName`.
+
+---
+
+## 3. Storage Layout Details
 
 ### 0002: Flat Direct Storage Layout
-Direct 1:1 mapping of object identifiers to directory names without path modification.
+Direct 1:1 mapping of object identifiers to directory names without path modification or escaping. The identifier may therefore contain path separators.
 - **Config**: None.
 - **Example**: `ark:/12345/item01` -> `ark:/12345/item01`
 
@@ -40,6 +54,7 @@ Direct 1:1 mapping of object identifiers to directory names without path modific
 Hashes the object ID, creates an N-tuple directory tree from the digest, and encapsulates the object inside an escaped identifier folder.
 - **Parameters**: `digestAlgorithm` (default `sha256`), `tupleSize` (default 3), `numberOfTuples` (default 3).
 - **Example**: `..hor/rib:le-$id` -> `487/326/d8c/%2e%2ehor%2frib%3ale-%24id`
+- Characters other than ASCII letters, digits, `-`, and `_` are percent-encoded by UTF-8 byte; the encoded ID is limited to 100 characters before a digest suffix is added for longer IDs.
 
 ```mermaid
 flowchart LR
@@ -56,41 +71,46 @@ flowchart LR
 ### 0004: Hashed N-Tuple Storage Layout
 Pure hashed hierarchy where the object directory is either the full digest or a short root.
 - **Parameters**: `digestAlgorithm` (default `sha256`), `tupleSize` (default 3), `numberOfTuples` (default 3), `shortObjectRoot` (boolean).
+- With `shortObjectRoot: false`, the final path component is the complete digest; when `true`, it is the digest remainder after the configured tuple prefix.
 
 ---
 
 ### 0006: Flat Omit Prefix Storage Layout
-Removes identifier prefixes preceding the configured delimiter (default `:`).
+Uses the substring following the last occurrence of the configured delimiter (default `:`); if no delimiter is present, it keeps the identifier unchanged.
 - **Parameters**: `delimiter` (default `:`).
-- **Example**: `ark:/12345/item01` (delimiter `/`) -> `item01`
+- **Example**: `urn:uuid:6e8bc430` (delimiter `:`) -> `6e8bc430`
 
 ---
 
 ### 0007: N-Tuple Omit Prefix Storage Layout
-Removes identifier prefix, pads the remaining ID with zeros to fill `tupleSize * numberOfTuples`, splits into tuples, and optionally reverses the root hierarchy.
+Uses the substring after the last delimiter, pads it to `tupleSize * numberOfTuples`, optionally reverses that padded value, then emits the tuples followed by the unmodified suffix as the object directory.
 - **Parameters**: `delimiter`, `tupleSize`, `numberOfTuples`, `zeroPadding`, `reverseObjectRoot`.
+- `zeroPadding` accepts `left` or `right`; any other value leaves the suffix unpadded. Defaults are `:`, `3`, `3`, `left`, and `false` respectively.
 
 ---
 
 ### 0010: Differential N-Tuple Omit Prefix Storage Layout
-Supports heterogeneous tuple segment sizes (e.g. `[2, 3, 2, 4]`).
-- **Parameters**: `delimiter`, `tupleSizes: Vec<usize>`, `fullIdentifierAsObjectRoot`.
+Splits the substring after the last delimiter into heterogeneous tuple segments (for example, `[2, 3, 2, 4]`). The suffix must have exactly the sum of those segment lengths and contain printable ASCII characters.
+- **Parameters**: `delimiter`, `tupleSegmentSizes: Vec<usize>`, `fullIdentifierAsObjectRoot`.
+- **Example**: `namespace:12887296234` with segment sizes `[2, 3, 2, 4]` -> `12/887/29/6234`.
 
 ---
 
 ### 0011: Direct Clean Path Layout
-Sanitizes forbidden filesystem characters and control characters, replacing or encoding them into `=uXXXX` representations.
-- **Parameters**: `maxPathLength`, `maxSegmentLength`, `replacementChar`, `encodeUtf`.
+Splits the identifier on `/`, removes empty components, and sanitizes each remaining path segment. Dangerous/control characters can be removed or replaced; with `utfEncode: true`, those characters and whitespace are encoded as `=uXXXX`.
+- **Parameters**: `maxPathnameLen` (default `32000`), `maxPathSegmentLen` (default `127`), `replacementString` (default empty), `whitespaceReplacementString` (default empty), `utfEncode` (default `false`), `fallbackDigestAlgorithm` (default `sha512`), `fallbackFolder` (default `fallback`), `numberOfFallbackTuples` (default `0`), and `fallbackTupleSize` (default `0`).
+- If a cleaned segment or full path exceeds its configured length, the implementation builds a digest-based fallback path.
 
 ---
 
 ### 0012: Hash and No-Prefix ID N-Tuple Storage Layout
-Omits prefixes across multiple configured delimiters and hashes the non-prefixed ID into N-tuples.
+Finds the rightmost match among the configured delimiters before the final identifier byte, hashes the resulting suffix, and uses that digest for the N-tuple prefix. The suffix is percent-encoded for the final object directory; a delimiter at the very end is not treated as a prefix separator.
 - **Parameters**: `digestAlgorithm`, `tupleSize`, `numberOfTuples`, `delimiters: Vec<String>`.
+- Defaults are `sha256`, `3`, `3`, and an empty delimiter list (no prefix removal).
 
 ---
 
-## 3. Registration & Usage Example in Rust
+## 4. Registration & Usage Example in Rust
 
 `register_all_extensions(&mut manager)` registers:
 - Built-in extensions via `manager.register_builtins()` (`initial` and `NNNN-gocfl-extension-manager` in both `storageroot` and `object` scopes)
@@ -108,3 +128,5 @@ let layout = HashAndIdNTupleLayout::default();
 let path = layout.build_storage_path("ark:/12345/item01").unwrap();
 println!("Layout path: {}", path);
 ```
+
+The digest extensions `0001` and `0009` are registered in the `object` scope. Their available algorithms are implemented by `gocfl-utils`; the extension descriptors themselves do not calculate digests. See [configuration defaults](configuration.md) and [testing](testing.md) for additional crate guidance.
